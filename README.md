@@ -3,13 +3,15 @@
 Unified notification inbox that intercepts notifications via `NotificationListenerService`.
 
 ## Features (MVP)
-- Intercepts all incoming notifications (requires Notification Access permission)
-- Lists them in a single inbox
+- Intercepts incoming notifications (requires Notification Access permission)
+- Lists them in a single inbox that is **saved on the phone**: it survives closing the app, Android killing it, and restarts
+- Notifications **stay in the inbox after you swipe them away** in the status bar; they leave only when you delete them or their timer runs out
 - User sets importance level (Low / Normal / High / Critical) — colored bar indicator
 - Favorite (star) to protect from auto-delete
-- 5-minute auto-delete timer (extendable)
-- Manual delete / dismiss
-- Skips own notifications
+- 5-minute auto-delete timer, which **runs in the background** even with the app closed (as long as notification access is on)
+- Manual delete / dismiss (also clears it from the status bar if it's still there)
+- Skips its own notifications, ongoing ones (music, downloads, system status) and bundle summaries
+- Inbox is capped at 500 items; the oldest unstarred ones are dropped first
 
 ## How to build
 1. Open the `naytif-app` folder in Android Studio (or use the Gradle wrapper below)

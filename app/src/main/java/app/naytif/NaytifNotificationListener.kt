@@ -1,99 +1,100 @@
 package app.naytif
 
+import android.app.Notification
+import android.os.Handler
+import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import android.app.Notification
 import android.util.Log
-import java.util.concurrent.CopyOnWriteArrayList
 
+/**
+ * Runs in the background whenever naytif has notification access, even with the app
+ * closed. It captures new notifications into [NotificationStore] and runs the
+ * auto-delete timers.
+ */
 class NaytifNotificationListener : NotificationListenerService() {
 
     companion object {
-        @Volatile var instance: NaytifNotificationListener? = null
+        private const val TAG = "Naytif"
+        private const val AUTO_DELETE_CHECK_MS = 30_000L
 
-        // Read by the auto-delete timer on a background thread while the listener
-        // adds/removes on the main thread; copy-on-write makes that safe to iterate.
-        val notifications = CopyOnWriteArrayList<CapturedNotification>()
+        @Volatile
+        var instance: NaytifNotificationListener? = null
 
-        @Volatile var onUpdate: (() -> Unit)? = null
+        /** Removes a notification from the inbox and, if it's still showing, from the status bar. */
+        fun dismiss(key: String) {
+            instance?.cancelQuietly(key)
+            NotificationStore.remove(key)
+        }
+    }
+
+    private val handler = Handler(Looper.getMainLooper())
+
+    private val autoDeleteTick = object : Runnable {
+        override fun run() {
+            NotificationStore.removeExpired(System.currentTimeMillis()).forEach { cancelQuietly(it) }
+            handler.postDelayed(this, AUTO_DELETE_CHECK_MS)
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        NotificationStore.init(this)
     }
 
     override fun onListenerConnected() {
         super.onListenerConnected()
         instance = this
-        Log.d("Naytif", "Listener connected")
-        // Sync existing
-        activeNotifications?.forEach { sbn ->
-            addOrUpdate(sbn)
-        }
-        onUpdate?.invoke()
+        Log.d(TAG, "Listener connected")
+        activeNotifications?.forEach { capture(it) }
+        handler.removeCallbacks(autoDeleteTick)
+        handler.post(autoDeleteTick)
     }
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
-        instance = null
+        handler.removeCallbacks(autoDeleteTick)
+        if (instance === this) instance = null
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(autoDeleteTick)
+        if (instance === this) instance = null
+        super.onDestroy()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        addOrUpdate(sbn)
-        onUpdate?.invoke()
+        capture(sbn)
     }
 
-    override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        notifications.removeIf { it.key == sbn.key }
-        onUpdate?.invoke()
-    }
+    // No onNotificationRemoved on purpose: swiping a notification away in the status bar
+    // leaves it in the inbox. It goes when the user deletes it or its timer runs out.
 
-    private fun addOrUpdate(sbn: StatusBarNotification) {
+    private fun capture(sbn: StatusBarNotification) {
+        if (sbn.packageName == packageName) return // our own
+        // Ongoing notifications (music, downloads, "USB debugging connected", ...) aren't messages.
+        if (sbn.isOngoing) return
+        // A bundle's summary repeats the notifications inside it.
+        if ((sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
+
         val extras = sbn.notification.extras
-        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
-        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: ""
-        val packageName = sbn.packageName
-
-        // Skip own notifications
-        if (packageName == "app.naytif") return
-
-        val existing = notifications.indexOfFirst { it.key == sbn.key }
-        val previous = notifications.getOrNull(existing)
-
-        // An update to a notification we already have keeps the user's
-        // importance, star and auto-delete timer; only the content changes.
-        val captured = CapturedNotification(
-            key = sbn.key,
-            packageName = packageName,
-            title = title,
-            text = text,
-            postTime = sbn.postTime,
-            importance = previous?.importance ?: Importance.NORMAL,
-            isFavorite = previous?.isFavorite ?: false,
-            autoDeleteAt = previous?.autoDeleteAt
+        NotificationStore.upsert(
+            CapturedNotification(
+                key = sbn.key,
+                packageName = sbn.packageName,
+                title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: "",
+                text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: "",
+                postTime = sbn.postTime
+            )
         )
+    }
 
-        if (previous != null) {
-            notifications[existing] = captured
-        } else {
-            notifications.add(0, captured) // newest first
+    private fun cancelQuietly(key: String) {
+        try {
+            cancelNotification(key)
+        } catch (e: RuntimeException) {
+            // Not connected right now, or the notification is already gone.
+            Log.w(TAG, "Couldn't cancel $key", e)
         }
     }
-
-    fun cancelByKey(key: String) {
-        cancelNotification(key)
-        notifications.removeIf { it.key == key }
-        onUpdate?.invoke()
-    }
-}
-
-data class CapturedNotification(
-    val key: String,
-    val packageName: String,
-    val title: String,
-    val text: String,
-    val postTime: Long,
-    var importance: Importance = Importance.NORMAL,
-    var isFavorite: Boolean = false,
-    var autoDeleteAt: Long? = null
-)
-
-enum class Importance {
-    LOW, NORMAL, HIGH, CRITICAL
 }
