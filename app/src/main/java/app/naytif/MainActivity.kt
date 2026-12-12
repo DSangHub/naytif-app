@@ -2,41 +2,53 @@ package app.naytif
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
-import android.util.Log
+import android.view.View
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
 import app.naytif.databinding.ActivityMainBinding
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
-    private val adapter: NotificationAdapter = NotificationAdapter(
+
+    private val adapter = NotificationAdapter(
         onTag = { notif, importance ->
-            notif.importance = importance
-            adapter.notifyDataSetChanged()
+            NotificationStore.update(notif.key) { it.copy(importance = importance) }
         },
         onFavorite = { notif ->
-            notif.isFavorite = !notif.isFavorite
-            adapter.notifyDataSetChanged()
+            NotificationStore.update(notif.key) { it.copy(isFavorite = !it.isFavorite) }
         },
         onDelete = { notif ->
-            NaytifNotificationListener.instance?.cancelByKey(notif.key)
+            NaytifNotificationListener.dismiss(notif.key)
         },
         onTimer = { notif, minutes ->
-            notif.autoDeleteAt = System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(minutes.toLong())
-            adapter.notifyDataSetChanged()
+            val deleteAt = System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(minutes.toLong())
+            NotificationStore.update(notif.key) { it.copy(autoDeleteAt = deleteAt) }
         }
     )
 
-    private val scheduler = Executors.newSingleThreadScheduledExecutor()
+    private val onStoreChanged: () -> Unit = { runOnUiThread { refresh() } }
+
+    // Refreshes the screen every 30 seconds while it's visible, so the
+    // "Deletes in Xm" countdowns stay current.
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private val countdownTick = object : Runnable {
+        override fun run() {
+            refresh()
+            uiHandler.postDelayed(this, 30_000L)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        NotificationStore.init(this)
 
         binding.recycler.layoutManager = LinearLayoutManager(this)
         binding.recycler.adapter = adapter
@@ -48,46 +60,31 @@ class MainActivity : AppCompatActivity() {
         binding.btnApps.setOnClickListener {
             startActivity(Intent(this, AppsOfInterestActivity::class.java))
         }
+    }
 
-        NaytifNotificationListener.onUpdate = {
-            runOnUiThread { refresh() }
-        }
+    override fun onResume() {
+        super.onResume()
+        NotificationStore.onChange = onStoreChanged
+        // Refreshes straight away too, e.g. after coming back from the notification access settings.
+        uiHandler.removeCallbacks(countdownTick)
+        uiHandler.post(countdownTick)
+    }
 
-        // Auto-delete checker
-        scheduler.scheduleAtFixedRate({
-            // An uncaught exception would silently stop all future runs, so log and carry on.
-            try {
-                val now = System.currentTimeMillis()
-                val toDelete = NaytifNotificationListener.notifications.filter { n ->
-                    val deleteAt = n.autoDeleteAt
-                    deleteAt != null && deleteAt <= now && !n.isFavorite
-                }
-                toDelete.forEach { notif ->
-                    NaytifNotificationListener.instance?.cancelByKey(notif.key)
-                }
-            } catch (e: Exception) {
-                Log.e("Naytif", "Auto-delete check failed", e)
-            }
-        }, 0, 30, TimeUnit.SECONDS)
-
-        refresh()
+    override fun onPause() {
+        super.onPause()
+        uiHandler.removeCallbacks(countdownTick)
+        if (NotificationStore.onChange === onStoreChanged) NotificationStore.onChange = null
     }
 
     private fun refresh() {
         val enabled = isNotificationServiceEnabled()
-        binding.btnEnable.visibility = if (enabled) android.view.View.GONE else android.view.View.VISIBLE
+        binding.btnEnable.visibility = if (enabled) View.GONE else View.VISIBLE
         binding.status.text = if (enabled) "Listening…" else "Notification access required"
-        adapter.submit(NaytifNotificationListener.notifications.toList())
+        adapter.submit(NotificationStore.all())
     }
 
     private fun isNotificationServiceEnabled(): Boolean {
         val enabled = Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
         return enabled?.contains(packageName) == true
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        scheduler.shutdown()
-        NaytifNotificationListener.onUpdate = null
     }
 }
