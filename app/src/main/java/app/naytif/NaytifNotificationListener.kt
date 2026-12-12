@@ -23,6 +23,7 @@ class NaytifNotificationListener : NotificationListenerService() {
 
         /** Removes a notification from the inbox and, if it's still showing, from the status bar. */
         fun dismiss(key: String) {
+            AppInfo.contentIntents.remove(key)
             instance?.cancelQuietly(key)
             NotificationStore.remove(key)
         }
@@ -32,7 +33,10 @@ class NaytifNotificationListener : NotificationListenerService() {
 
     private val autoDeleteTick = object : Runnable {
         override fun run() {
-            NotificationStore.removeExpired(System.currentTimeMillis()).forEach { cancelQuietly(it) }
+            NotificationStore.removeExpired(System.currentTimeMillis()).forEach {
+                AppInfo.contentIntents.remove(it)
+                cancelQuietly(it)
+            }
             handler.postDelayed(this, AUTO_DELETE_CHECK_MS)
         }
     }
@@ -78,10 +82,12 @@ class NaytifNotificationListener : NotificationListenerService() {
         if ((sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
 
         val extras = sbn.notification.extras
+        sbn.notification.contentIntent?.let { AppInfo.contentIntents[sbn.key] = it }
         NotificationStore.upsert(
             CapturedNotification(
                 key = sbn.key,
                 packageName = sbn.packageName,
+                appName = AppInfo.label(this, sbn.packageName),
                 title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: "",
                 text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: "",
                 postTime = sbn.postTime

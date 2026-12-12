@@ -28,6 +28,9 @@ class MainActivity : AppCompatActivity() {
         onTimer = { notif, minutes ->
             val deleteAt = System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(minutes.toLong())
             NotificationStore.update(notif.key) { it.copy(autoDeleteAt = deleteAt) }
+        },
+        onOpen = { notif ->
+            AppInfo.open(this, notif)
         }
     )
 

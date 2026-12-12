@@ -9,6 +9,8 @@ Unified notification inbox that intercepts notifications via `NotificationListen
 - User sets importance level (Low / Normal / High / Critical) — colored bar indicator
 - Favorite (star) to protect from auto-delete
 - 5-minute auto-delete timer, which **runs in the background** even with the app closed (as long as notification access is on)
+- Each notification shows the **app's real name and icon** (e.g. Messages) instead of a package name
+- **Tap a notification to open it** in the original app (e.g. the conversation); after naytif restarts, a tap opens the app itself
 - Manual delete / dismiss (also clears it from the status bar if it's still there)
 - Skips its own notifications, ongoing ones (music, downloads, system status) and bundle summaries
 - Inbox is capped at 500 items; the oldest unstarred ones are dropped first

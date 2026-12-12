@@ -18,7 +18,9 @@ data class CapturedNotification(
     val postTime: Long,
     val importance: Importance = Importance.NORMAL,
     val isFavorite: Boolean = false,
-    val autoDeleteAt: Long? = null
+    val autoDeleteAt: Long? = null,
+    /** App's display name when captured; used if the app is later uninstalled. */
+    val appName: String = ""
 )
 
 enum class Importance {
@@ -173,6 +175,7 @@ object NotificationStore {
     private fun toJson(n: CapturedNotification): JSONObject = JSONObject().apply {
         put("key", n.key)
         put("packageName", n.packageName)
+        put("appName", n.appName)
         put("title", n.title)
         put("text", n.text)
         put("postTime", n.postTime)
@@ -188,6 +191,7 @@ object NotificationStore {
         return CapturedNotification(
             key = key,
             packageName = o.optString("packageName"),
+            appName = o.optString("appName"),
             title = o.optString("title"),
             text = o.optString("text"),
             postTime = o.optLong("postTime"),
