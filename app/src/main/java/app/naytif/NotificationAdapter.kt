@@ -3,7 +3,6 @@ package app.naytif
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import app.naytif.databinding.ItemNotificationBinding
 
@@ -11,7 +10,8 @@ class NotificationAdapter(
     private val onTag: (CapturedNotification, Importance) -> Unit,
     private val onFavorite: (CapturedNotification) -> Unit,
     private val onDelete: (CapturedNotification) -> Unit,
-    private val onTimer: (CapturedNotification, Int) -> Unit
+    private val onTimer: (CapturedNotification, Int) -> Unit,
+    private val onOpen: (CapturedNotification) -> Unit
 ) : RecyclerView.Adapter<NotificationAdapter.VH>() {
 
     private var items = listOf<CapturedNotification>()
@@ -36,7 +36,12 @@ class NotificationAdapter(
         fun bind(n: CapturedNotification) {
             binding.title.text = n.title.ifEmpty { "(no title)" }
             binding.text.text = n.text.ifEmpty { "(no text)" }
-            binding.pkg.text = n.packageName.substringAfterLast('.')
+            val context = binding.root.context
+            binding.pkg.text = AppInfo.label(context, n.packageName, n.appName)
+            val icon = AppInfo.icon(context, n.packageName)
+            binding.appIcon.setImageDrawable(icon)
+            binding.appIcon.visibility = if (icon != null) View.VISIBLE else View.GONE
+            binding.root.setOnClickListener { onOpen(n) }
             binding.importanceIndicator.setBackgroundColor(colorFor(n.importance))
             binding.fav.text = if (n.isFavorite) "★" else "☆"
 
